@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Happy New Year 2027</title>
+<meta name="description" content="A little fireworks show to wish you a happy 2027. Tap the sky for more.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Happy New Year 2027">
+<meta property="og:description" content="A little fireworks show, made for you. Open it and tap the sky.">
+<meta property="og:image" content="preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#06081c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2306081c'/%3E%3Cpath d='M16 4l3 9h9l-7 6 3 9-8-6-8 6 3-9-7-6h9z' fill='%23ffcd6e'/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; background: #04060f; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: manipulation; cursor: pointer; }
+  #share {
+    position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 94px);
+    transform: translateX(-50%); padding: 11px 22px; border-radius: 999px;
+    border: 1px solid rgba(255, 205, 110, .55); background: rgba(8, 10, 28, .72);
+    color: #ffe9bd; font: 600 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .02em; white-space: nowrap; cursor: pointer;
+    opacity: 0; pointer-events: none; transition: opacity 1.2s;
+  }
+  #share.on { opacity: 1; pointer-events: auto; }
+  #share:active { background: rgba(255, 205, 110, .22); }
+
+  /* the song: Spotify's own player, so it is the licensed track */
+  #music {
+    position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); width: min(400px, calc(100vw - 20px)); height: 80px;
+    border-radius: 12px; overflow: hidden; opacity: .94;
+  }
+  #hint {
+    position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 94px);
+    transform: translateX(-50%); padding: 8px 14px; border-radius: 999px;
+    background: rgba(8, 10, 28, .8); color: #ffe9bd; white-space: nowrap;
+    font: 500 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    opacity: 0; pointer-events: none; transition: opacity .6s;
+  }
+  #hint.on { opacity: 1; }
+
+  /* the cover: one tap opens the wish and lets the music start */
+  #cover {
+    position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+    background: radial-gradient(circle at 50% 42%, rgba(20, 22, 60, .55), rgba(3, 4, 12, .93));
+    color: #ffe9bd; font-family: Georgia, "Times New Roman", serif; cursor: pointer;
+    transition: opacity .7s;
+  }
+  #cover.gone { opacity: 0; pointer-events: none; }
+  #cover small { font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .34em; color: #c6d0f0; }
+  #cover h1 { margin: 0; font-size: clamp(30px, 8vw, 46px); font-weight: 400; overflow-wrap: anywhere; }
+  #cover p { margin: 0; font-style: italic; font-size: 18px; color: #ffd9a0; }
+  #cover p:empty { display: none; }
+  #open {
+    margin-top: 16px; padding: 15px 34px; border-radius: 999px; cursor: pointer;
+    border: 1px solid #ffcd6e; background: rgba(255, 205, 110, .14); color: #fff3d6;
+    font: 600 17px/1 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .04em;
+    animation: breathe 1.8s ease-in-out infinite;
+  }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 12px rgba(255, 205, 110, 0); background: rgba(255, 205, 110, .28); }
+                       0%, 100% { box-shadow: 0 0 0 0 rgba(255, 205, 110, .35); } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-label="Fireworks counting down to a golden 2027"></canvas>
+<button id="share" type="button">Send this to a friend</button>
+<div id="hint">Tap play below for the song</div>
+<div id="music"><div id="player"></div></div>
+<div id="cover">
+  <small>A NEW YEAR WISH</small>
+  <h1 id="cover-to">for you</h1>
+  <p id="cover-from"></p>
+  <button id="open" type="button">Tap to open</button>
+</div>
+<script>
+/* Happy New Year 2027: a 15 second fireworks show that then keeps going.
+
+   0 - 3 s   countdown 3, 2, 1 while twelve rockets climb to the hours of a clock in the sky
+   3 s       midnight: the clock bursts into a rainbow ring and shatters into pieces
+   4 - 6 s   the pieces fly back together and become a golden 2027
+   7 s on    "Happy New Year" sparkles in; tap anywhere for more fireworks
+
+   The show waits behind a cover: browsers only allow music after a tap, so that
+   one tap opens the wish and starts the song together. The song is "End of
+   Beginning" by Djo, played through Spotify's embedded player.
+
+   Personal links:  ?to=Asha  adds the friend's name,  &from=Ravi  signs it. */
+(() => {
+  'use strict';
+  const canvas = document.getElementById('sky');
+  const ctx = canvas.getContext('2d');
+  const shareButton = document.getElementById('share');
+  const cover = document.getElementById('cover'), hint = document.getElementById('hint');
+
+  const query = new URLSearchParams(location.search);
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim().slice(0, 22);
+  const TO = clean(query.get('to')), FROM = clean(query.get('from'));
+
+  const YEAR = '2027', WISH = 'Happy New Year';
+  const MIDNIGHT = 3, HOMING = 4.2, SETTLED = 6.4;              // seconds
+  const SILVER = [200, 215, 255], CREAM = [255, 244, 220], GOLD = [255, 205, 110], ROSE = [255, 190, 205];
+  const TOWER_X = 110;
+
+  let W, H, GROUND, CX, CY, RADIUS, SKY, CLOCK_Y, PORTRAIT, scale;   // layout
+  let background, glow, glowCtx;                                      // layers
+  let countdown, yearDots, wishDots, nameDots;                        // glitter text
+  let rockets, sparks, pieces, t, nextLaunch, shattered, last = 0;    // the show
+  let opened = false;                                                 // has the cover been tapped?
+
+  // ---------------------------------------------------------------- helpers
+  const rgb = (c, k = 1) => `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0})`;
+  const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+
+  function rainbow(hue) {                                      // a bright colour from the colour wheel
+    const h = ((hue % 360) + 360) % 360 / 60, s = 0.8;
+    const f = n => { const k = (n + h) % 6; return 255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))); };
+    return [f(5), f(3), f(1)];
+  }
+
+  function seeded(seed) {                                      // repeatable random: the same city every time
+    return () => {
+      seed = seed + 0x6D2B79F5 | 0;
+      let v = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      v = v + Math.imul(v ^ v >>> 7, 61 | v) ^ v;
+      return ((v ^ v >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  function layer() {                                           // an off-screen canvas in the same coordinates
+    const c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    const x = c.getContext('2d');
+    x.setTransform(scale, 0, 0, scale, 0, 0);
+    return [c, x];
+  }
+
+  const clockPoint = hour => {                                 // where an hour sits on the clock in the sky
+    const a = (hour * 30 - 90) * Math.PI / 180;
+    return [CX + Math.cos(a) * RADIUS, CY + Math.sin(a) * RADIUS];
+  };
+
+  // ---------------------------------------------------------------- the scene
+  function layout() {
+    const cw = innerWidth, ch = innerHeight;
+    PORTRAIT = ch >= cw;
+    if (PORTRAIT) {
+      W = 540; H = Math.round(Math.min(1300, Math.max(820, 540 * ch / cw)));
+      GROUND = H - 200; CX = 270; CY = Math.round(H * 0.355); RADIUS = 170;
+      SKY = [150, GROUND - 200];
+    } else {
+      H = 540; W = Math.round(Math.min(1500, Math.max(760, 540 * cw / ch)));
+      GROUND = 440; CX = W / 2; CY = 180; RADIUS = 132;
+      SKY = [60, 250];
+    }
+    CLOCK_Y = GROUND - 165;
+    const fit = Math.min(cw / W, ch / H);
+    canvas.style.width = W * fit + 'px';
+    canvas.style.height = H * fit + 'px';
+    scale = fit * Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+
+    background = makeBackground();
+    [glow, glowCtx] = layer();
+    glowCtx.fillStyle = '#000';
+    glowCtx.fillRect(0, 0, W, H);
+
+    countdown = ['3', '2', '1'].map(n => dots(n, 200, CX, CY, 4));
+    yearDots = dots(YEAR, PORTRAIT ? 170 : 180, CX, CY, 4);
+    const wish = !PORTRAIT && TO ? `${WISH}, ${TO}` : WISH;    // wide screens fit the name on one line
+    wishDots = dots(wish, fitSize(wish, PORTRAIT ? 46 : 54, W * 0.9), CX, CY + 118, 3);
+    nameDots = PORTRAIT && TO ? dots(TO, fitSize(TO, 46, W * 0.85), CX, CY + 172, 3) : [];
+  }
+
+  function makeBackground() {
+    const [c, b] = layer();
+    const random = seeded(2027);
+    const sky = b.createLinearGradient(0, 0, 0, GROUND);       // night sky, lighter near the horizon
+    sky.addColorStop(0, 'rgb(6,8,28)');
+    sky.addColorStop(1, 'rgb(28,28,78)');
+    b.fillStyle = sky;
+    b.fillRect(0, 0, W, GROUND);
+    for (let i = 0; i < 180; i++) {                            // stars
+      const grey = 90 + random() * 130 | 0;
+      b.fillStyle = `rgb(${grey},${grey},${grey})`;
+      b.fillRect(random() * W, random() * (GROUND - 120), 1.2, 1.2);
+    }
+    for (let x = 0; x < W;) {                                  // buildings with lit windows
+      const w = 28 + random() * 32 | 0, h = 40 + random() * 70 | 0;
+      b.fillStyle = 'rgb(10,12,26)';
+      b.fillRect(x, GROUND - h, w, h);
+      b.fillStyle = 'rgb(255,210,130)';
+      for (let wy = GROUND - h + 6; wy < GROUND - 6; wy += 9)
+        for (let wx = x + 4; wx < x + w - 4; wx += 7)
+          if (random() < 0.3) b.fillRect(wx, wy, 3, 4);
+      x += w + 2;
+    }
+    b.fillStyle = 'rgb(18,20,40)';                             // the clock tower
+    b.fillRect(TOWER_X - 16, GROUND - 190, 32, 190);
+    b.beginPath();
+    b.moveTo(TOWER_X - 20, GROUND - 190); b.lineTo(TOWER_X + 20, GROUND - 190); b.lineTo(TOWER_X, GROUND - 240);
+    b.fill();
+    b.fillStyle = 'rgb(255,236,190)';
+    b.beginPath(); b.arc(TOWER_X, CLOCK_Y, 13, 0, 7); b.fill();
+
+    const water = H - GROUND;                                  // the water mirrors the city
+    b.fillStyle = 'rgb(4,6,18)';
+    b.fillRect(0, GROUND, W, water);
+    b.save();
+    b.globalAlpha = 0.27;
+    b.translate(0, 2 * GROUND); b.scale(1, -1);
+    b.drawImage(c, 0, (GROUND - water) * scale, W * scale, water * scale, 0, GROUND - water, W, water);
+    b.restore();
+    b.fillStyle = 'rgb(255,200,130)';
+    b.fillRect(0, GROUND - 1, W, 2);
+    return c;
+  }
+
+  function drawClock() {                                       // the second hand reaches twelve at midnight
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgb(30,30,50)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(TOWER_X, CLOCK_Y); ctx.lineTo(TOWER_X, CLOCK_Y - 10); ctx.stroke();
+    const a = ((57 + Math.floor(t)) % 60 * 6 - 90) * Math.PI / 180;
+    ctx.strokeStyle = 'rgb(200,40,40)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(TOWER_X, CLOCK_Y);
+    ctx.lineTo(TOWER_X + Math.cos(a) * 11, CLOCK_Y + Math.sin(a) * 11); ctx.stroke();
+  }
+
+  // ---------------------------------------------------------------- glitter text
+  const scratch = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const fontOf = size => `bold ${size}px Arial, Helvetica, sans-serif`;
+
+  function fitSize(text, size, maxWidth) {
+    scratch.font = fontOf(size);
+    const w = scratch.measureText(text).width;
+    return w > maxWidth ? Math.floor(size * maxWidth / w) : size;
+  }
+
+  function dots(text, size, cx, cy, step) {                    // turn text into a list of dot positions
+    scratch.font = fontOf(size);
+    const w = Math.ceil(scratch.measureText(text).width) + 8, h = Math.ceil(size * 1.4);
+    scratch.canvas.width = w; scratch.canvas.height = h;
+    scratch.font = fontOf(size);
+    scratch.textBaseline = 'middle';
+    scratch.fillStyle = '#fff';
+    scratch.fillText(text, 4, h / 2);
+    const alpha = scratch.getImageData(0, 0, w, h).data, points = [];
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let y = 0; y < h; y += step)
+      for (let x = 0; x < w; x += step)
+        if (alpha[(y * w + x) * 4 + 3] > 128) {
+          points.push([x, y]);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+    const dx = cx - (x0 + x1) / 2, dy = cy - (y0 + y1) / 2;    // centre the dots themselves
+    for (const p of points) { p[0] = Math.round(p[0] + dx); p[1] = Math.round(p[1] + dy); }
+    for (let i = points.length - 1; i > 0; i--) {              // shuffle, so text sparkles in dot by dot
+      const j = Math.random() * (i + 1) | 0;
+      [points[i], points[j]] = [points[j], points[i]];
+    }
+    return points;
+  }
+
+  const twinkle = (colour, i) => rgb(colour, 0.7 + 0.3 * Math.sin(t * 7 + i * 2.4));
+
+  function glitter(points, colour, shown = 1) {                // `shown`: how much has appeared, 0 to 1
+    const count = points.length * Math.max(0, Math.min(1, shown)) | 0;
+    for (let i = 0; i < count; i++) {
+      ctx.fillStyle = twinkle(colour, i);
+      ctx.fillRect(points[i][0], points[i][1], 3, 3);
+    }
+  }
+
+  // ---------------------------------------------------------------- fireworks
+  function burstSpeed() {                                      // a round, shell-like burst
+    const a = rand(0, Math.PI * 2), z = rand(-1, 1);
+    const speed = 250 * Math.sqrt(1 - z * z) * rand(0.9, 1);
+    return [Math.cos(a) * speed, Math.sin(a) * speed];
+  }
+
+  const spark = (x, y, vx, vy, life, colour) => sparks.push({ x, y, vx, vy, life, full: life, colour });
+
+  function launch(x, y, colour) {
+    rockets.push({ x0: x + rand(-40, 40), y0: GROUND, x1: x, y1: y, t0: t, t1: t + 0.9,
+                   colour: colour || rainbow(rand(0, 360)), count: 140 });
+  }
+
+  function burst(x, y, colour, count) {
+    for (let i = 0; i < count; i++) spark(x, y, ...burstSpeed(), rand(1.0, 1.8), colour);
+  }
+
+  function shatter() {                                         // midnight
+    for (let i = 0; i < 240; i++) {                            // a rainbow ring races out from the centre
+      const a = i * 1.5 * Math.PI / 180;
+      spark(CX, CY, Math.cos(a) * 330, Math.sin(a) * 330, 1.5, rainbow(i * 1.5));
+    }
+    yearDots.forEach((home, i) => {                            // every dot of the year flies out as a piece
+      const hour = i % 12 + 1, [x, y] = clockPoint(hour), [vx, vy] = burstSpeed();
+      pieces.push({ x, y, vx, vy, sx: x, sy: y, home, colour: rainbow(hour * 30), wait: rand(0, 0.5), k: 0 });
+    });
+  }
+
+  function update(dt) {
+    rockets = rockets.filter(r => {
+      if (t < r.t0) return true;                               // not launched yet
+      if (t >= r.t1) { burst(r.x1, r.y1, r.colour, r.count); return false; }
+      const k = 1 - (1 - (t - r.t0) / (r.t1 - r.t0)) ** 2;     // fast at first, slowing towards the top
+      const x = r.x0 + (r.x1 - r.x0) * k, y = r.y0 + (r.y1 - r.y0) * k;
+      spark(x, y, 0, 0, 0.12, r.colour);                       // the glowing head
+      spark(x, y, rand(-12, 12), rand(20, 60), 0.4, [255, 200, 120]);   // its golden tail
+      return true;
+    });
+    const drag = 1 - 1.6 * dt;
+    for (const s of sparks) {
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      s.vx *= drag; s.vy = s.vy * drag + 70 * dt;              // air drag and gravity
+      s.life -= dt;
+    }
+    sparks = sparks.filter(s => s.life > 0 && s.y < GROUND);
+    for (const p of pieces) {
+      if (t < HOMING + p.wait) {                               // still a firework spark
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.vx *= drag; p.vy = p.vy * drag + 50 * dt;
+        p.sx = p.x; p.sy = p.y;
+      } else if (p.k < 1) {                                    // gliding home, turning to gold
+        const k = Math.min(1, (t - HOMING - p.wait) / (SETTLED - HOMING - 0.5));
+        p.k = k * k * (3 - 2 * k);
+        p.x = p.sx + (p.home[0] - p.sx) * p.k;
+        p.y = p.sy + (p.home[1] - p.sy) * p.k;
+      }
+    }
+  }
+
+  function drawFireworks(dt) {                                 // a layer that fades each frame gives trails
+    const g = glowCtx;
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.82, dt * 60)})`;
+    g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    for (const s of sparks) {
+      g.fillStyle = rgb(s.colour, Math.min(1, 1.4 * s.life / s.full));
+      g.fillRect(s.x - 1.7, s.y - 1.7, 3.4, 3.4);
+    }
+    for (const p of pieces) {
+      if (p.k >= 1) continue;
+      g.fillStyle = rgb(mix(p.colour, GOLD, p.k));
+      g.fillRect(p.x - 1.7, p.y - 1.7, 3.4, 3.4);
+    }
+    const chime = t - MIDNIGHT;                                // at midnight the tower rings out light
+    if (chime > 0 && chime < 1.2) {
+      g.strokeStyle = rgb(GOLD, 1 - chime / 1.2); g.lineWidth = 2;
+      g.beginPath(); g.arc(TOWER_X, CLOCK_Y, 13 + chime * 70, 0, 7); g.stroke();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(glow, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------------------------------------------------------- the show
+  function start() {                                           // twelve rockets, one for each hour,
+    t = 0; nextLaunch = SETTLED + 0.3; shattered = false;      // all timed to arrive at midnight
+    rockets = []; sparks = []; pieces = [];
+    for (let hour = 1; hour <= 12; hour++) {
+      const [x, y] = clockPoint(hour);
+      rockets.push({ x0: CX + (x - CX) * 0.4, y0: GROUND, x1: x, y1: y,
+                     t0: (hour - 1) * 0.16, t1: MIDNIGHT, colour: rainbow(hour * 30), count: 70 });
+    }
+    shareButton.classList.remove('on');
+    const skip = Math.min(60, parseFloat(query.get('at')) || 0);   // ?at=8 jumps ahead (handy for testing)
+    while (t < skip) { t += 1 / 60; update(1 / 60); celebrate(); }
+    if (skip > 0) openWish(false);
+  }
+
+  // ---------------------------------------------------------------- the song
+  const TRACK = 'spotify:track:3qhlB30KknSejmIvZZLjOD';        // Djo - End of Beginning
+  let music = null, wantMusic = false, musicPlaying = false;
+
+  window.onSpotifyIframeApiReady = api => {
+    api.createController(document.getElementById('player'),
+      { uri: TRACK, width: '100%', height: 80, theme: 'dark' }, controller => {
+        music = controller;
+        controller.addListener('ready', () => { if (wantMusic) controller.play(); });
+        controller.addListener('playback_update', e => {
+          musicPlaying = !(e && e.data && e.data.isPaused);
+          if (musicPlaying) hint.classList.remove('on');
+        });
+      });
+  };
+  const spotify = document.createElement('script');
+  spotify.src = 'https://open.spotify.com/embed/iframe-api/v1';
+  spotify.async = true;
+  document.head.appendChild(spotify);                          // if it cannot load, the show is just silent
+
+  function playMusic() {
+    wantMusic = true;
+    if (music) music.play();
+    // iPhones do not let a page start an embedded player, so point at its play button instead
+    setTimeout(() => { if (music && !musicPlaying) hint.classList.add('on'); }, 3000);
+    setTimeout(() => hint.classList.remove('on'), 9500);
+  }
+
+  function openWish(withMusic = true) {
+    if (opened) return;
+    opened = true;
+    cover.classList.add('gone');
+    if (withMusic) playMusic();
+  }
+  cover.addEventListener('click', () => openWish());
+  if (TO) document.getElementById('cover-to').textContent = `for ${TO}`;
+  if (FROM) document.getElementById('cover-from').textContent = `from ${FROM}`;
+
+  function celebrate() {
+    if (t < MIDNIGHT) {
+      glitter(countdown[Math.floor(t)], SILVER);               // 3 .. 2 .. 1 inside the ring of rockets
+    } else if (!shattered) {
+      shattered = true;
+      shatter();
+    }
+    pieces.forEach((p, i) => {                                 // pieces that are home are the golden year
+      if (p.k >= 1) { ctx.fillStyle = twinkle(GOLD, i); ctx.fillRect(p.home[0], p.home[1], 3, 3); }
+    });
+    glitter(wishDots, CREAM, (t - SETTLED - 0.8) / 1.5);
+    glitter(nameDots, ROSE, (t - SETTLED - 1.9) / 1.2);
+    if (FROM) {
+      const a = Math.max(0, Math.min(1, (t - SETTLED - 3.2) / 1.5));
+      ctx.save();
+      ctx.font = 'italic 22px Georgia, "Times New Roman", serif';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 8;
+      ctx.fillStyle = `rgba(255,232,196,${a})`;
+      ctx.fillText(`from ${FROM}`, CX, CY + (PORTRAIT ? (TO ? 226 : 172) : 160));
+      ctx.restore();
+    }
+    if (t >= nextLaunch) {                                     // more fireworks, calmer once the show is over
+      launch(rand(70, W - 70), rand(SKY[0], SKY[1]));
+      nextLaunch = t + (t < 15 ? rand(0.35, 0.8) : rand(0.7, 1.6));
+    }
+    if (t > SETTLED + 3.5) shareButton.classList.add('on');
+  }
+
+  function frame(ms) {
+    const dt = Math.min(Math.max((ms - last) / 1000, 0), 0.05);
+    last = ms;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.drawImage(background, 0, 0, W, H);
+    if (opened) {                                              // behind the cover the city just waits
+      t += dt;
+      update(dt);
+      drawClock();
+      drawFireworks(dt);
+      celebrate();
+    } else {
+      drawClock();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------------------------------------------------------------- taps, sharing, resizing
+  canvas.addEventListener('pointerdown', e => {
+    if (!opened) return;
+    const box = canvas.getBoundingClientRect();
+    launch((e.clientX - box.left) * W / box.width,
+           Math.min((e.clientY - box.top) * H / box.height, GROUND - 60));
+  });
+
+  shareButton.addEventListener('click', async () => {
+    const friend = clean(prompt("Your friend's name?") || '');
+    if (!friend) return;
+    const me = clean(prompt('Your name? (optional)', FROM) || '');
+    const link = `${location.origin}${location.pathname}?to=${encodeURIComponent(friend)}` +
+                 (me ? `&from=${encodeURIComponent(me)}` : '');
+    try {
+      if (navigator.share) await navigator.share({ title: 'Happy New Year 2027', text: `Happy New Year, ${friend}!`, url: link });
+      else { await navigator.clipboard.writeText(link); alert('Link copied. Paste it to your friend:\n' + link); }
+    } catch (err) {
+      if (err && err.name !== 'AbortError') prompt('Copy this link:', link);
+    }
+  });
+
+  let seenW = innerWidth, seenH = innerHeight;
+  addEventListener('resize', () => {                           // ignore the phone's address bar sliding away
+    if (innerWidth === seenW && Math.abs(innerHeight - seenH) < 140) return;
+    seenW = innerWidth; seenH = innerHeight;
+    layout(); start();
+  });
+
+  layout();
+  start();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
